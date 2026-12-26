@@ -16,6 +16,7 @@
 #include "models/mistral5/capture_or_direct.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <utility>
 #include <stdexcept>
@@ -333,6 +334,7 @@ model::Result Session::draft_begin(int32_t anchor, int64_t pos, int n) {
         if (it != ds_.graphs.end()) {
             if (!it->second.launch(stream_, err)) return {model::Status::Error, "mistral5: the drafter: " + err};
         } else if (ds_.direct.insert(key).second || ds_nocapture_.count(key) != 0) {
+            window_cold_ = true;
             draft_chain(n, keys);
         } else {
             bool stale_bucket = false;
@@ -342,6 +344,7 @@ model::Result Session::draft_begin(int32_t anchor, int64_t pos, int n) {
                 if (cudaStreamSynchronize(stream_) != cudaSuccess) return {model::Status::Error, "mistral5: the drafter failed"};
                 evict_graphs(keys);
             }
+            const auto cap0 = std::chrono::steady_clock::now();
             core::CapturedGraph gr;
             const CaptureRun ran = capture_or_direct(gr, stream_, [&] { draft_chain(n, keys); }, [&](std::string& e) {
                 (void) cudaGetLastError();
@@ -350,8 +353,13 @@ model::Result Session::draft_begin(int32_t anchor, int64_t pos, int n) {
                 return rc == cudaSuccess;
             }, err);
             if (ran == CaptureRun::Failed) return {model::Status::Error, "mistral5: the drafter: " + err};
-            if (ran == CaptureRun::Captured) ds_.graphs.emplace(key, std::move(gr));
-            else ds_nocapture_.insert(key);
+            if (ran == CaptureRun::Captured) {
+                capture_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cap0).count();
+                ds_.graphs.emplace(key, std::move(gr));
+            } else {
+                window_cold_ = true;
+                ds_nocapture_.insert(key);
+            }
         }
     } catch (const std::exception& e) {
         return {model::Status::Error, std::string("mistral5: the drafter: ") + e.what()};

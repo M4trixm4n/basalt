@@ -474,6 +474,11 @@ void Session::moe_start(Work& w, const MoeWeights& mw, const float* x, int rows,
     const int E = g_.n_embd, k = g_.n_used;
     bk::RouterArgs ra;
     ra.n_expert = g_.n_expert, ra.n_embd = E, ra.k = k, ra.weight_scale = g_.routed_scale, ra.gate = bk::RouterGate::Sigmoid;
+    core::ExpertTier* tier = m_.tier();
+    if (tier && tier->route_prior() > 0.f && mw.layer < g_.n_moe) {
+        ra.prior = tier->route_prior();
+        ra.held = tier->held_tabs(mw.layer);
+    }
     if (w.prompt_rows(rows)) {   // a prompt chunk: the products on the tensor cores, every expert on the card or staged
         prompt_->route(x, rows, mw.router.w, mw.bias, ra, mw.lat_down.w, w.rlog, w.ids, w.rw, w.lat, stream_);
         adapt(w, {{At::LatDown, w.lat}}, g_.n_latent, x, rows, w.ad_zr);
@@ -511,6 +516,11 @@ Session::Routed Session::moe_route(Work& w, const MoeWeights& mw, const float* x
     const int E = g_.n_embd, LT = g_.n_latent, k = g_.n_used;
     bk::RouterArgs ra;
     ra.n_expert = g_.n_expert, ra.n_embd = E, ra.k = k, ra.weight_scale = g_.routed_scale, ra.gate = bk::RouterGate::Sigmoid;
+    core::ExpertTier* tier = m_.tier();
+    if (tier && tier->route_prior() > 0.f && mw.layer < g_.n_moe) {
+        ra.prior = tier->route_prior();
+        ra.held = tier->held_tabs(mw.layer);
+    }
     TierExperts& ex = *m_.experts();
     const bool off = ex.off_card() && ring;
     int32_t* ids = off ? ex.choices(mw.layer, rows) : w.ids;

@@ -148,7 +148,11 @@ const uint8_t* ram_pin_alias(const std::vector<uint64_t>& starts, const std::vec
 
 /// Kernel memory the GPU driver keeps beside `pinned` bytes of page-locked host memory (its per-page tracking): a plan
 /// that pins counts it with them.
+#ifdef _WIN32
+inline uint64_t pin_tracking_bytes(uint64_t pinned) { return pinned / 128; }
+#else
 inline uint64_t pin_tracking_bytes(uint64_t pinned) { return pinned / 36; }
+#endif
 
 /// VRAM every card's context keeps for `pinned` bytes of registered host memory (its page tables: 8 bytes a 4 KiB page),
 /// whether the context was made before the registration or after it.
@@ -163,7 +167,11 @@ inline uint64_t pin_map_reserve_bytes(uint64_t ram_room, uint64_t resident_budge
 /// captures, the first request's buffers, the second card's context.  The tier's plan leaves it free beside the reserve; the
 /// serving RAM guard still holds the reserve alone, so the settled free RAM is above the guard and not on it.  Without it a
 /// box with little RAM would start at or below its guard.
+#ifdef _WIN32
+inline constexpr uint64_t kPostPlanHostBytes = 256ull << 20;
+#else
 inline constexpr uint64_t kPostPlanHostBytes = 2ull << 30;
+#endif
 
 /// The reserve a RAM tier is sized against: the free RAM the user asked for (`reserve`, the guard's line) and the
 /// allowance for what the engine takes after the sizing.  0 (the guard off) leaves nothing, as asked.
@@ -187,7 +195,11 @@ inline uint64_t top_up_reserve(uint64_t reserve) {
 /// when some experts stay in the file.
 inline uint64_t ram_tier_room(uint64_t avail, uint64_t reserve, bool pinned) {
     const uint64_t above = avail > reserve ? avail - reserve : 0;
+#ifdef _WIN32
+    return pinned ? above - (above + 128) / 129 : above;
+#else
     return pinned ? above - (above + 36) / 37 : above;
+#endif
 }
 
 /// Applies the full reserve to shared RAM and the capped reserve to the leaf, then deducts process-local

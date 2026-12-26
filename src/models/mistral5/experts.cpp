@@ -353,6 +353,7 @@ struct TierExperts::Impl {
             const size_t base = (size_t) learn_layers * n_expert;
             for (int e = 0; e < n_expert; ++e) mtp_on_card += residency.on_card[base + e] != 0;
         }
+        if (tier->route_lossy()) tier->publish_held(stream);
         tables = true;
         return true;
     }
